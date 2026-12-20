@@ -1,0 +1,114 @@
+name: Jadwalin CI and Azure what-if
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'jadwalin/**'
+  pull_request:
+    paths:
+      - 'jadwalin/**'
+  workflow_dispatch:
+    inputs:
+      environmentName:
+        description: Azure deployment environment to preview
+        required: true
+        type: choice
+        options: [dev, staging, production]
+        default: staging
+      runWhatIf:
+        description: Run an Azure Resource Manager what-if preview
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: jadwalin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: jadwalin/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Validate Bicep template
+        run: |
+          az bicep install
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  what-if:
+    if: github.event_name == 'workflow_dispatch' && inputs.runWhatIf
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environmentName }}
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: jadwalin
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      POSTGRES_SKU_NAME: ${{ vars.POSTGRES_SKU_NAME }}
+      POSTGRES_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
+      JADWALIN_DATABASE_URL: ${{ secrets.JADWALIN_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deployment configuration
+        run: |
+          set -euo pipefail
+          for name in AZURE_RESOURCE_GROUP AZURE_LOCATION AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID POSTGRES_SKU_NAME POSTGRES_ADMIN_PASSWORD JADWALIN_DATABASE_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Required GitHub Environment variable or secret is missing: $name"
+              exit 1
+            fi
+          done
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Preview infrastructure changes
+        env:
+          ENVIRONMENT_NAME: ${{ inputs.environmentName }}
+        run: |
+          set -euo pipefail
+          params_file="${RUNNER_TEMP}/jadwalin-deployment-parameters.json"
+          trap 'rm -f "$params_file"' EXIT
+          jq -n \
+            --arg environmentName "$ENVIRONMENT_NAME" \
+            --arg location "$AZURE_LOCATION" \
+            --arg postgresSkuName "$POSTGRES_SKU_NAME" \
+            --arg postgresAdminPassword "$POSTGRES_ADMIN_PASSWORD" \
+            --arg databaseConnectionString "$JADWALIN_DATABASE_URL" \
+            '{
+              "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+              "contentVersion": "1.0.0.0",
+              "parameters": {
+                "environmentName": {"value": $environmentName},
+                "location": {"value": $location},
+                "postgresSkuName": {"value": $postgresSkuName},
+                "postgresAdminPassword": {"value": $postgresAdminPassword},
+                "databaseConnectionString": {"value": $databaseConnectionString}
+              }
+            }' > "$params_file"
+          chmod 600 "$params_file"
+          az deployment group what-if \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --template-file infra/main.bicep \
+            --parameters "@$params_file"

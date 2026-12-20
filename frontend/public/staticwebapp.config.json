@@ -1,0 +1,23 @@
+{
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": [
+      "/api/*",
+      "/assets/*",
+      "/*.{css,js,ico,png,jpg,jpeg,svg,woff,woff2,webp}"
+    ]
+  },
+  "routes": [
+    { "route": "/api/v1/tenant/*", "allowedRoles": ["authenticated"] },
+    { "route": "/api/v1/business-applications", "allowedRoles": ["authenticated"] },
+    { "route": "/api/v1/business-applications/*", "allowedRoles": ["authenticated"] },
+    { "route": "/api/v1/admin/*", "allowedRoles": ["administrator"] }
+  ],
+  "globalHeaders": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self'"
+  }
+}

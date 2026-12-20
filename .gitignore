@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.azure/
+*.tsbuildinfo
+local.settings.json

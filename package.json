@@ -1,0 +1,11 @@
+{
+  "name": "jadwalin",
+  "private": true,
+  "workspaces": ["frontend", "api"],
+  "scripts": {
+    "build": "npm --prefix frontend run build && npm --prefix api run build",
+    "test": "npm --prefix frontend run test && npm --prefix api run test",
+    "typecheck": "npm --prefix frontend run typecheck && npm --prefix api run typecheck"
+  },
+  "engines": { "node": ">=20" }
+}
