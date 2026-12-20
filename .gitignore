@@ -3,3 +3,5 @@ dist/
 .azure/
 *.tsbuildinfo
 local.settings.json
+playwright-report/
+test-results/

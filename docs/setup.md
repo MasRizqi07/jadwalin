@@ -2,7 +2,7 @@
 
 ## Local application
 
-Use the Jadwalin workspace dependencies and run `npm --prefix frontend run dev` from `jadwalin/`. The Vite proxy forwards `/api` requests to local Azure Functions on port `7071`. For database-backed local development, set `JADWALIN_DATABASE_URL`, apply migrations `001_jadwalin.sql` through `004_email_outbox.sql` with a privileged migration connection, then run `database/bootstrap_app_role.sql` and use the least-privilege app role for API access.
+Use the Jadwalin workspace dependencies and run `npm --prefix frontend run dev`. The Vite proxy forwards `/api` requests to local Azure Functions on port `7071`. For local PostgreSQL + Azurite emulation, run `docker compose up -d`, set `JADWALIN_MIGRATION_DATABASE_URL` and `JADWALIN_APP_PASSWORD`, then run `npm run db:migrate` to apply migrations `001_jadwalin.sql` through `005_production_operations.sql` and bootstrap the least-privilege `jadwalin_app` role.
 
 The app has no seeded customers, providers, reviews, or bookings. PostgreSQL failures surface as explicit API errors rather than mock records.
 

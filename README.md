@@ -8,25 +8,28 @@ All Jadwalin application code and tooling are inside `jadwalin/`. The repository
 
 ## Local setup
 
-Install the workspace dependencies from this directory with `npm install`. Keep a privileged migration connection separate from the API connection. Apply the schema migrations with the migration administrator, then set `JADWALIN_APP_PASSWORD` through a local secret manager and run the role bootstrap:
+Install the workspace dependencies from this directory with `npm install`. For local PostgreSQL + Azurite storage emulation, start `docker compose up -d`. Apply all schema migrations (`001_jadwalin.sql` through `005_production_operations.sql`) and bootstrap the least-privilege `jadwalin_app` role either with the built-in Node runner (`npm run db:migrate` with `JADWALIN_MIGRATION_DATABASE_URL` and `JADWALIN_APP_PASSWORD`) or manually via `psql`:
 
 ```text
 psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/001_jadwalin.sql
 psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/002_integrity_and_atomic_holds.sql
 psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/003_identity_xendit.sql
 psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/004_email_outbox.sql
+psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/005_production_operations.sql
 psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/bootstrap_app_role.sql
 ```
 
-Configure `JADWALIN_DATABASE_URL` with the resulting `jadwalin_app` credentials for the API. The bootstrap grants only the database operations the current API requires; it does not make the application role a table owner or allow it to bypass row-level security. Re-run it after migrations that add API tables, updating its explicit grants as needed. These are schema/role changes only. There are no seed scripts or prefilled customers, businesses, reviews, or bookings. With PostgreSQL unavailable or unconfigured, API data routes return explicit `503` errors; the application does not replace them with local demo records.
+Configure `JADWALIN_DATABASE_URL` with the resulting `jadwalin_app` credentials for the API. Production deploys contain zero seeded records and fail closed (`503`) if PostgreSQL is unavailable. For explicit loopback-only local development UI testing, `NODE_ENV=development npm run db:seed:dev` creates clearly flagged (`is_demo = true`) sample listings.
 
 Run the frontend with `npm --prefix frontend run dev`. Run API locally with Azure Functions Core Tools (`npm --prefix api run start`) and the local settings example as a starting point. The frontend proxies `/api` to Functions at `127.0.0.1:7071`.
 
 ## Verification commands
 
+- `npm run lint` (ESLint 9 + TypeScript + React Hooks + `jsx-a11y`)
 - `npm run typecheck`
-- `npm test`
+- `npm test` (Frontend jsdom/Testing Library + API Vitest suite; also runs real Postgres RLS integration when `JADWALIN_TEST_DATABASE_URL` is set)
 - `npm run build`
+- `npm run test:e2e` (Playwright headless Chromium across 1440px, 768px, and 375px in Light & Dark modes)
 
 API tests cover health, discovery, availability, holds, hosted checkout creation, webhook authentication, tenant membership checks, business applications, and administrator role enforcement without requiring Azure Functions Core Tools or PostgreSQL. They use injected repository doubles only for isolated tests; production handlers never fall back to those doubles.
 

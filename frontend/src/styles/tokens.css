@@ -1,0 +1,90 @@
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f7f3eb;
+  --bg-surface: #fffdf9;
+  --bg-subtle: #efe8da;
+  --bg-hover: #f3ede0;
+  --text-primary: #183128;
+  --text-secondary: #33483f;
+  --text-muted: #4e5e56;
+  --brand-primary: #183128;
+  --brand-hover: #244a3c;
+  --brand-ink: #fffdf9;
+  --accent-primary: #b0442b;
+  --accent-hover: #8c321e;
+  --accent-ink: #fffdf9;
+  --border-subtle: #d8cebc;
+  --border-control: #7d7262;
+  --status-success-fg: #1b5e3f;
+  --status-success-bg: #e4f2ea;
+  --status-warning-fg: #7c4808;
+  --status-warning-bg: #fdf2df;
+  --status-danger-fg: #9b2418;
+  --status-danger-bg: #fceae6;
+  --focus-ring: #b0442b;
+  --shadow-card: 0 1px 2px rgb(24 49 40 / 6%), 0 14px 32px rgb(24 49 40 / 8%);
+  --shadow-drawer: -8px 0 32px rgb(24 49 40 / 16%);
+  --backdrop-scrim: rgb(24 49 40 / 42%);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #111a16;
+  --bg-surface: #18241f;
+  --bg-subtle: #202f29;
+  --bg-hover: #24352e;
+  --text-primary: #f3efe6;
+  --text-secondary: #cdd6d0;
+  --text-muted: #a0aea6;
+  --brand-primary: #e8e1d3;
+  --brand-hover: #f7f3eb;
+  --brand-ink: #111a16;
+  --accent-primary: #e47a5e;
+  --accent-hover: #f0947a;
+  --accent-ink: #111a16;
+  --border-subtle: #2c3d35;
+  --border-control: #74877d;
+  --status-success-fg: #7ad9a8;
+  --status-success-bg: #153325;
+  --status-warning-fg: #f2be6b;
+  --status-warning-bg: #342611;
+  --status-danger-fg: #f59184;
+  --status-danger-bg: #3b1a16;
+  --focus-ring: #e47a5e;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 28%), 0 16px 34px rgb(0 0 0 / 34%);
+  --shadow-drawer: -8px 0 36px rgb(0 0 0 / 50%);
+  --backdrop-scrim: rgb(5 10 8 / 65%);
+}
+
+:root {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-pill: 999px;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+
+  --container-max: 1240px;
+  --container-narrow: 860px;
+
+  --z-header: 20;
+  --z-sticky: 10;
+  --z-drawer: 40;
+  --z-skip: 50;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --duration-enter: 340ms;
+}

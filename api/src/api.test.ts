@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiHandlers } from './functions/api.js';
+import { runBookingExpiry } from './functions/bookingExpiryWorker.js';
 import { DatabaseUnavailable, type JadwalinRepository } from './domain/postgres.js';
+import { SlidingWindowRateLimiter } from './domain/rateLimit.js';
 
 const listingId = '32ed9a2c-fb81-4dec-845a-388214f461b0';
 const tenantId = '7430f986-4188-4bf8-9d4b-5a1fe53e59a0';
@@ -37,28 +39,58 @@ function repository(): JadwalinRepository {
   return {
     healthCheck: vi.fn(async () => undefined),
     discover: vi.fn(async () => []),
+    listCategories: vi.fn(async () => ['Kesehatan', 'Rambut']),
     availability: vi.fn(async () => [{ id: '5c6e15c8-e1fc-4ed8-b263-2202b505e62a', startAt: '2026-12-19T02:00:00.000Z', endAt: '2026-12-19T02:45:00.000Z' }]),
     createHold: vi.fn(async () => ({ id: holdId, expiresAt: '2026-12-19T02:10:00.000Z', tenantId })),
     createCheckoutIntent: vi.fn(async () => ({
-      bookingId, tenantId, amountIdr: 100_000, merchantAccountId: 'merchant-account-id',
+      bookingId, bookingCode: 'JDL-913665FC', tenantId, amountIdr: 100_000, merchantAccountId: 'merchant-account-id',
       serviceName: 'Pangkas Rambut', customer: { name: 'Rani', email: 'rani@example.test', phone: '+628123456789' }
     })),
     saveCheckoutSession: vi.fn(async () => undefined),
-    getCheckoutStatus: vi.fn(async () => ({ bookingStatus: 'confirmed', paymentStatus: 'paid', splitStatus: 'completed' })),
+    getCheckoutStatus: vi.fn(async () => ({ bookingStatus: 'confirmed', paymentStatus: 'paid', splitStatus: 'completed', bookingCode: 'JDL-913665FC' })),
+    lookupBooking: vi.fn(async () => ({
+      bookingId, bookingCode: 'JDL-913665FC', listingId, serviceName: 'Pangkas Rambut', category: 'Rambut',
+      area: 'Tebet', city: 'Jakarta', durationMinutes: 45,
+      slotStart: '2026-12-22T03:00:00.000Z', slotEnd: '2026-12-22T03:45:00.000Z',
+      amountIdr: 100_000, bookingStatus: 'confirmed', paymentStatus: 'paid', splitStatus: 'completed',
+      customerName: 'Rani', canReview: true, hasReviewed: false,
+      events: [{ eventType: 'payment_confirmed', fromStatus: 'pending_payment', toStatus: 'confirmed', createdAt: '2026-12-20T02:00:00.000Z' }]
+    })),
+    listReviews: vi.fn(async () => []),
+    createReview: vi.fn(async (input) => ({
+      id: 'c8f5126f-2f9f-4e65-9614-1fb9b9e6d5ef',
+      listingId, reviewerName: 'Rani', rating: input.rating, comment: input.comment, createdAt: '2026-12-20T03:00:00.000Z'
+    })),
     recordPaymentWebhook: vi.fn(async () => 'recorded' as const),
     recordSplitWebhook: vi.fn(async () => 'recorded' as const),
     listTenantMemberships: vi.fn(async () => []),
     getTenantBookings: vi.fn(async () => []),
+    updateTenantBookingStatus: vi.fn(async () => true),
+    getTenantLedger: vi.fn(async () => ({
+      paidBookingsCount: 2, grossRevenueIdr: 200_000, platformCommissionIdr: 20_000,
+      netMerchantBeforeFeesIdr: 180_000, splitCompletedCount: 2, splitFailedCount: 0, refundedCount: 0
+    })),
     getTenantListings: vi.fn(async () => []),
     createTenantListing: vi.fn(async (input) => ({
       id: listingId, tenantId: input.tenantId, name: input.name, category: input.category,
       city: input.city, area: input.area, description: input.description,
-      durationMinutes: input.durationMinutes, priceIdr: input.priceIdr
+      durationMinutes: input.durationMinutes, priceIdr: input.priceIdr,
+      status: 'active' as const, averageRating: null, reviewCount: 0
+    })),
+    updateTenantListing: vi.fn(async (input) => ({
+      id: input.listingId, tenantId: input.tenantId, name: input.name ?? 'Pangkas', category: input.category ?? 'Rambut',
+      city: 'Jakarta', area: input.area ?? 'Tebet', description: input.description ?? 'Deskripsi layanan lengkap.',
+      durationMinutes: input.durationMinutes ?? 45, priceIdr: input.priceIdr ?? 100_000,
+      status: input.status ?? 'active', averageRating: null, reviewCount: 0
     })),
     addTenantAvailability: vi.fn(async () => [{
       id: '5c6e15c8-e1fc-4ed8-b263-2202b505e62a',
       startAt: '2026-12-19T02:00:00.000Z', endAt: '2026-12-19T02:45:00.000Z'
     }]),
+    deleteTenantAvailability: vi.fn(async () => true),
+    listTenantStaff: vi.fn(async () => [{ principalId: 'entra-external-id:external-user-id', role: 'owner' as const }]),
+    addTenantStaff: vi.fn(async (input) => ({ principalId: input.memberPrincipalId, role: input.role })),
+    removeTenantStaff: vi.fn(async () => true),
     createBusinessApplication: vi.fn(async (input) => ({
       id: 'e627b958-95ba-46ec-8e8f-f870fa81b8df',
       businessName: input.businessName, category: input.category, city: input.city, area: input.area,
@@ -73,6 +105,18 @@ function repository(): JadwalinRepository {
     resolveRefundRequest: vi.fn(async () => true),
     listPaymentReconciliations: vi.fn(async () => []),
     resolvePaymentReconciliation: vi.fn(async () => true),
+    getAdminOverview: vi.fn(async () => ({
+      activeTenants: 1, suspendedTenants: 0, activeListings: 3, pendingApplications: 0,
+      openReconciliations: 0, openRefunds: 0, outboxPending: 0, outboxDelivered: 2, outboxStuck: 0
+    })),
+    listAdminTenants: vi.fn(async () => []),
+    updateAdminTenantStatus: vi.fn(async (input) => ({
+      id: input.tenantId, name: 'Kedai Rambut', status: input.status, xenditAccountId: 'acct_123',
+      suspendedReason: input.reason ?? null, listingCount: 1, bookingCount: 2, createdAt: '2026-12-20T00:00:00.000Z'
+    })),
+    listAdminOutbox: vi.fn(async () => []),
+    requeueOutboxItem: vi.fn(async () => true),
+    expireStaleBookingsAndHolds: vi.fn(async () => ({ expiredBookings: 2, deletedHolds: 3 })),
     claimOutboxBatch: vi.fn(async () => []),
     markOutboxPublished: vi.fn(async () => undefined),
     releaseOutboxPublication: vi.fn(async () => undefined),
@@ -114,6 +158,7 @@ describe('HTTP API endpoint smoke coverage', () => {
     const response = await handlers.discovery(request({ query: { city: 'Jakarta', q: 'layanan' } }));
     expect(response.status).toBe(200);
     expect(responseBody(response).items).toEqual([]);
+    expect(responseBody(response).categories).toEqual(['Kesehatan', 'Rambut']);
     expect(repo.discover).toHaveBeenCalledWith({ city: 'Jakarta', q: 'layanan' });
     expect((await handlers.discovery(request({ query: { city: '' } }))).status).toBe(400);
   });
@@ -333,5 +378,124 @@ describe('HTTP API endpoint smoke coverage', () => {
     const handlers = createApiHandlers(() => { throw new DatabaseUnavailable(); });
     expect((await handlers.discovery(request())).status).toBe(503);
     expect(responseBody(await handlers.discovery(request()))).toHaveProperty('error', 'database_not_configured');
+  });
+
+  it('requires verified customer email before creating a guest refund request', async () => {
+    const repo = repository();
+    const handlers = createApiHandlers(() => ({
+      ...repo,
+      createRefundRequest: vi.fn(async (_bookingId, _reason, email) => {
+        if (email !== 'rani@example.test') throw new Error('refund_verification_failed');
+        return {
+          id: 'e627b958-95ba-46ec-8e8f-f870fa81b8df',
+          bookingId,
+          serviceName: 'Pangkas Rambut',
+          status: 'pending_manual_reconciliation',
+          reason: 'Jadwal bentrok dengan keperluan mendadak',
+          requestedAt: '2026-12-20T02:00:00.000Z',
+          splitStatus: 'completed'
+        };
+      })
+    }));
+    const missingEmail = await handlers.createRefundRequest(request({
+      body: { bookingId, reason: 'Jadwal bentrok dengan keperluan mendadak' }
+    }));
+    expect(missingEmail.status).toBe(400);
+
+    const wrongEmail = await handlers.createRefundRequest(request({
+      body: { bookingId, customerEmail: 'stranger@example.test', reason: 'Jadwal bentrok dengan keperluan mendadak' }
+    }));
+    expect(wrongEmail.status).toBe(403);
+    expect(responseBody(wrongEmail)).toHaveProperty('error', 'refund_verification_failed');
+
+    const verified = await handlers.createRefundRequest(request({
+      body: { bookingId, customerEmail: 'rani@example.test', reason: 'Jadwal bentrok dengan keperluan mendadak' }
+    }));
+    expect(verified.status).toBe(201);
+  });
+
+  it('rejects malformed UUID params on admin mutation endpoints with 400', async () => {
+    const handlers = createApiHandlers(() => repository());
+    const adminHeaders = { 'x-ms-client-principal': principalHeader(['authenticated', 'administrator']) };
+    expect((await handlers.adminApplications(request({
+      params: { applicationId: 'not-a-uuid' },
+      body: { decision: 'rejected' },
+      headers: adminHeaders
+    }))).status).toBe(400);
+    expect((await handlers.adminRefunds(request({
+      params: { refundId: 'not-a-uuid' },
+      body: { decision: 'rejected', notes: 'Ditolak setelah pemeriksaan manual admin.' },
+      headers: adminHeaders
+    }))).status).toBe(400);
+    expect((await handlers.adminReconciliations(request({
+      params: { paymentAttemptId: 'not-a-uuid' },
+      body: { notes: 'Rekonsiliasi manual sudah selesai di Xendit.' },
+      headers: adminHeaders
+    }))).status).toBe(400);
+  });
+
+  it('enforces sliding-window rate limits with 429 and Retry-After on hold abuse', async () => {
+    const repo = repository();
+    const limiter = new SlidingWindowRateLimiter();
+    const handlers = createApiHandlers(() => repo, { rateLimiter: limiter });
+    const req = request({
+      body: { listingId, slotId: '5c6e15c8-e1fc-4ed8-b263-2202b505e62a' },
+      headers: { 'x-forwarded-for': '203.0.113.9' }
+    });
+    for (let i = 0; i < 12; i += 1) {
+      expect((await handlers.hold(req)).status).toBe(201);
+    }
+    const blocked = await handlers.hold(req);
+    expect(blocked.status).toBe(429);
+    expect(responseBody(blocked)).toHaveProperty('error', 'rate_limited');
+  });
+
+  it('supports verified booking lookup, post-booking reviews, and booking expiry timer', async () => {
+    const repo = repository();
+    const handlers = createApiHandlers(() => repo, { rateLimiter: new SlidingWindowRateLimiter() });
+
+    const receiptRes = await handlers.lookupBooking(request({
+      body: { bookingCodeOrId: 'JDL-913665FC', customerEmail: 'rani@example.test' }
+    }));
+    expect(receiptRes.status).toBe(200);
+    expect(responseBody(receiptRes)).toHaveProperty('receipt.bookingCode', 'JDL-913665FC');
+
+    const reviewRes = await handlers.createReview(request({
+      body: { bookingId, customerEmail: 'rani@example.test', rating: 5, comment: 'Pelayanan tepat waktu dan rapi.' }
+    }));
+    expect(reviewRes.status).toBe(201);
+
+    const expiry = await runBookingExpiry(() => repo);
+    expect(expiry).toEqual({ expiredBookings: 2, deletedHolds: 3 });
+  });
+
+  it('supports tenant CRUD, booking completion, ledger, staff governance, and admin governance', async () => {
+    const repo = repository();
+    const handlers = createApiHandlers(() => repo, { rateLimiter: new SlidingWindowRateLimiter() });
+    const ownerHeaders = { 'x-ms-client-principal': principalHeader() };
+    const adminHeaders = { 'x-ms-client-principal': principalHeader(['authenticated', 'administrator']) };
+
+    expect((await handlers.updateTenantListing(request({
+      params: { tenantId, listingId }, body: { status: 'paused' }, headers: ownerHeaders
+    }))).status).toBe(200);
+    expect((await handlers.deleteTenantAvailability(request({
+      params: { tenantId, listingId, slotId: '5c6e15c8-e1fc-4ed8-b263-2202b505e62a' }, headers: ownerHeaders
+    }))).status).toBe(200);
+    expect((await handlers.updateTenantBookingStatus(request({
+      params: { tenantId, bookingId }, body: { status: 'completed' }, headers: ownerHeaders
+    }))).status).toBe(200);
+    expect((await handlers.tenantLedger(request({ params: { tenantId }, headers: ownerHeaders }))).status).toBe(200);
+    expect((await handlers.addTenantStaff(request({
+      params: { tenantId }, body: { memberPrincipalId: 'entra-external-id:staff-1', role: 'staff' }, headers: ownerHeaders
+    }))).status).toBe(201);
+
+    expect((await handlers.adminOverview(request({ headers: ownerHeaders }))).status).toBe(403);
+    expect((await handlers.adminOverview(request({ headers: adminHeaders }))).status).toBe(200);
+    expect((await handlers.adminTenants(request({
+      params: { tenantId }, body: { status: 'suspended', reason: 'Investigasi keluhan layanan.' }, headers: adminHeaders
+    }))).status).toBe(200);
+    expect((await handlers.adminOutbox(request({
+      params: { outboxId: 'e627b958-95ba-46ec-8e8f-f870fa81b8df' }, headers: adminHeaders
+    }))).status).toBe(200);
   });
 });

@@ -1,11 +1,29 @@
 {
   "name": "jadwalin",
   "private": true,
-  "workspaces": ["frontend", "api"],
+  "workspaces": [
+    "frontend",
+    "api"
+  ],
   "scripts": {
     "build": "npm --prefix frontend run build && npm --prefix api run build",
+    "lint": "eslint .",
     "test": "npm --prefix frontend run test && npm --prefix api run test",
-    "typecheck": "npm --prefix frontend run typecheck && npm --prefix api run typecheck"
+    "test:e2e": "playwright test",
+    "typecheck": "npm --prefix frontend run typecheck && npm --prefix api run typecheck",
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "db:seed:dev": "node scripts/seed-dev-only.mjs --confirm-dev-seed"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.76.0"
+  }
 }

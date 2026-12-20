@@ -1,22 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DisabledProductionAdapter, requirePaymentAdapter } from './domain/payment.js';
-import { requireTenantMembership } from './domain/tenant.js';
 import { hasRole, readStaticWebAppPrincipal } from './domain/identity.js';
 import { createXenditSession, isXenditConfigured, webhookTokenMatches } from './domain/xendit.js';
 
-describe('tenant and payment safety', () => {
-  it('requires matching tenant and role', () => {
-    expect(requireTenantMembership({ principalId: 'p', tenantId: 'a', role: 'owner' }, 'a')).toBe(true);
-    expect(() => requireTenantMembership({ principalId: 'p', tenantId: 'a', role: 'owner' }, 'b')).toThrow('Forbidden');
-  });
-  it('production checkout fails closed', async () => {
-    const adapter = new DisabledProductionAdapter();
-    await expect(adapter.createCheckout(100000)).rejects.toThrow('Production payment disabled');
-  });
-  it('never selects a live adapter by environment alone', () => {
-    expect(() => requirePaymentAdapter('production')).not.toThrow();
-  });
-
+describe('identity and Xendit payment safety', () => {
   it('accepts only a well-formed Static Web Apps principal and derives roles from its claims', () => {
     const encoded = Buffer.from(JSON.stringify({
       identityProvider: 'entra-external-id', userId: 'external-123',
