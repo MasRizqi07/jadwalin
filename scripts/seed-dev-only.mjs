@@ -23,7 +23,7 @@ async function main() {
     const tenant = await client.query(
       `INSERT INTO tenants (name, is_demo, status, xendit_account_id)
        VALUES ('Studio Demonstrasi Jakarta', true, 'active', 'demo_merchant_jkt_001')
-       ON CONFLICT (xendit_account_id) DO UPDATE SET name = EXCLUDED.name
+       ON CONFLICT (xendit_account_id) WHERE xendit_account_id IS NOT NULL DO UPDATE SET name = EXCLUDED.name
        RETURNING id`
     );
     const tenantId = tenant.rows[0].id;

@@ -14,4 +14,9 @@ CREATE POLICY outbox_admin_update ON outbox FOR UPDATE
   USING (current_setting('app.is_admin', true) = 'true')
   WITH CHECK (current_setting('app.is_admin', true) = 'true');
 
-GRANT SELECT, INSERT, UPDATE ON outbox TO jadwalin_app;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jadwalin_app') THEN
+    GRANT SELECT, INSERT, UPDATE ON outbox TO jadwalin_app;
+  END IF;
+END $$;

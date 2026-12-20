@@ -156,8 +156,13 @@ CREATE POLICY refund_requests_admin_update ON refund_requests FOR UPDATE
   USING (current_setting('app.is_admin', true) = 'true')
   WITH CHECK (current_setting('app.is_admin', true) = 'true');
 
-GRANT SELECT, INSERT, UPDATE ON business_applications TO jadwalin_app;
-GRANT INSERT ON categories, listings, schedules TO jadwalin_app;
-GRANT SELECT, INSERT, UPDATE ON tenants, tenant_users, bookings, payment_attempts,
-  booking_events, payment_split_events, refund_requests TO jadwalin_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO jadwalin_app;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jadwalin_app') THEN
+    GRANT SELECT, INSERT, UPDATE ON business_applications TO jadwalin_app;
+    GRANT INSERT ON categories, listings, schedules TO jadwalin_app;
+    GRANT SELECT, INSERT, UPDATE ON tenants, tenant_users, bookings, payment_attempts,
+      booking_events, payment_split_events, refund_requests TO jadwalin_app;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO jadwalin_app;
+  END IF;
+END $$;

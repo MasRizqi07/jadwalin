@@ -117,7 +117,7 @@ export function DirectoryPage() {
                 </li>
                 <li>
                   <span className="flow-step-num">03</span>
-                  <span><strong>Bayar via Xendit</strong> dan simpan bukti atau file kalender `.ics` di halaman Cek Pesanan.</span>
+                  <span><strong>Bayar via Xendit</strong> dan simpan bukti atau file kalender <span className="mono">.ics</span> di halaman Cek Pesanan.</span>
                 </li>
               </ol>
             </aside>

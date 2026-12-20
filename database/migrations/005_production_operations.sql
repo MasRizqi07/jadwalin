@@ -116,6 +116,11 @@ DROP POLICY IF EXISTS tenant_users_admin_read ON tenant_users;
 CREATE POLICY tenant_users_admin_read ON tenant_users FOR SELECT
   USING (current_setting('app.is_admin', true) = 'true');
 
-GRANT SELECT, INSERT ON reviews TO jadwalin_app;
-GRANT UPDATE ON listings TO jadwalin_app;
-GRANT DELETE ON schedules, tenant_users TO jadwalin_app;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jadwalin_app') THEN
+    GRANT SELECT, INSERT ON reviews TO jadwalin_app;
+    GRANT UPDATE ON listings, schedules, slot_holds, tenant_users TO jadwalin_app;
+    GRANT DELETE ON schedules, tenant_users TO jadwalin_app;
+  END IF;
+END $$;

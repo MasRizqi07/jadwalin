@@ -27,7 +27,7 @@ GRANT USAGE ON SCHEMA public TO jadwalin_app;
 GRANT SELECT ON categories, tenants, listings, schedules, slot_holds, bookings, public_available_slots,
   tenant_users, payment_attempts, business_applications, payment_split_events, refund_requests, outbox,
   booking_events, reviews TO jadwalin_app;
-GRANT INSERT, DELETE ON slot_holds, schedules, tenant_users TO jadwalin_app;
+GRANT INSERT, UPDATE, DELETE ON slot_holds, schedules, tenant_users TO jadwalin_app;
 GRANT INSERT, UPDATE ON bookings, payment_attempts, booking_events,
   business_applications, tenants, payment_split_events, refund_requests, listings, outbox TO jadwalin_app;
 GRANT INSERT ON categories, reviews TO jadwalin_app;

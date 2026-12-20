@@ -27,4 +27,11 @@ describeDb('PostgreSQL RLS & concurrency integration (requires JADWALIN_TEST_DAT
     expect(result.expiredBookings).toBeGreaterThanOrEqual(0);
     expect(result.deletedHolds).toBeGreaterThanOrEqual(0);
   });
+
+  it('has least-privilege FOR UPDATE grants for atomic createHold under jadwalin_app', async () => {
+    const repo = new PostgresRepository(testDbUrl);
+    await expect(
+      repo.createHold('00000000-0000-4000-8000-000000000099', '00000000-0000-4000-8000-000000000098')
+    ).rejects.toThrow('slot_unavailable');
+  });
 });

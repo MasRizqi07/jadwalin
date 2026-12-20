@@ -73,20 +73,30 @@ textarea:disabled,
 
 .skip-link {
   position: fixed;
-  top: -120px;
+  top: 14px;
   left: 16px;
   z-index: var(--z-skip);
-  padding: 12px 18px;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
   border-radius: var(--radius-md);
   background: var(--brand-primary);
   color: var(--brand-ink);
   font-weight: 700;
   text-decoration: none;
-  transition: top var(--duration-fast) var(--ease-out);
 }
 
-.skip-link:focus {
-  top: 14px;
+.skip-link:focus,
+.skip-link:focus-visible {
+  width: auto;
+  height: auto;
+  padding: 12px 18px;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
 }
 
 .sr-only {
