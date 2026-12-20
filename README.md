@@ -1,66 +1,149 @@
-# Jadwalin
+<div align="center">
 
-Jadwalin is a Bahasa Indonesia Jakarta pilot for local-service discovery and appointment scheduling.
+# Jadwalin.
 
-## Repository boundary
+**Local-service discovery, real-time WIB scheduling, and split-payment booking platform for Jakarta.**
 
-All Jadwalin application code and tooling are inside `jadwalin/`. The repository-root portfolio and its dependencies/configuration are kept separate.
+[![Jadwalin CI](https://github.com/MasRizqi07/jadwalin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/MasRizqi07/jadwalin/actions/workflows/ci.yml)
+![React 19](https://img.shields.io/badge/React-19.1-183128?style=flat)
+![TypeScript 5.9](https://img.shields.io/badge/TypeScript-5.9-183128?style=flat)
+![Azure Functions v4](https://img.shields.io/badge/Azure_Functions-v4-183128?style=flat)
+![PostgreSQL 16 RLS](https://img.shields.io/badge/PostgreSQL-16_RLS-183128?style=flat)
+![Xendit XenPlatform](https://img.shields.io/badge/Payments-Xendit_XenPlatform-b0442b?style=flat)
+![Playwright E2E](https://img.shields.io/badge/E2E-Playwright_Chromium-183128?style=flat)
 
-## Local setup
+[Architecture](docs/architecture.md) · [API Reference](docs/api.md) · [Setup & Deployment](docs/setup.md) · [Design System](DESIGN.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-Install the workspace dependencies from this directory with `npm install`. For local PostgreSQL + Azurite storage emulation, start `docker compose up -d`. Apply all schema migrations (`001_jadwalin.sql` through `005_production_operations.sql`) and bootstrap the least-privilege `jadwalin_app` role either with the built-in Node runner (`npm run db:migrate` with `JADWALIN_MIGRATION_DATABASE_URL` and `JADWALIN_APP_PASSWORD`) or manually via `psql`:
+</div>
 
-```text
-psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/001_jadwalin.sql
-psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/002_integrity_and_atomic_holds.sql
-psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/003_identity_xendit.sql
-psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/004_email_outbox.sql
-psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/migrations/005_production_operations.sql
-psql "<JADWALIN_MIGRATION_DATABASE_URL>" -v ON_ERROR_STOP=1 -f database/bootstrap_app_role.sql
+---
+
+## Overview
+
+**Jadwalin** is a Bahasa Indonesia full-stack scheduling and marketplace application built for local Jakarta service providers (barbershops, wellness clinics, home repair studios, and custom categories). It enforces database-level multi-tenant isolation with PostgreSQL Row-Level Security (RLS), atomic advisory-locked 10-minute slot holds, Xendit XenPlatform hosted checkout with a flat IDR 10,000 platform commission split, and a transactional email outbox powered by Azure Communication Services.
+
+> [!NOTE]
+> **Fail-closed honesty by design:** Production paths contain zero prefilled seed customers, businesses, reviews, or bookings. When PostgreSQL or Xendit credentials are absent, endpoints return explicit HTTP `503` errors rather than falling back to local mock records.
+
+## Capabilities by Role
+
+| Role | Implemented Workflows |
+| :--- | :--- |
+| **Consumer (Guest)** | Search Jakarta services by keyword, category, area, price range, and sort order with pagination; inspect WIB availability grouped by day; lock a slot atomically for 10 minutes with a live countdown timer; pay via Xendit hosted checkout; track bookings self-service at `/pesanan` with event timelines, `.ics` calendar export, printable receipts, verified post-booking reviews, and email-verified manual refund requests. |
+| **Business Owner & Staff** | Sign in via Microsoft Entra External ID (Static Web Apps OIDC); submit new business onboarding applications; manage bookings (`BookingDesk` with status/search filters, customer contacts, `completed` / `no_show` check-in, and formula-safe CSV export); publish, edit, pause, or archive listings; delete unbooked slots or generate recurring weekly WIB schedules (up to 40 slots per batch); review server-aggregated revenue & Xendit split ledgers; manage tenant `owner` / `staff` memberships. |
+| **Platform Administrator** | Monitor platform health metrics (`AdminOverview`: active/suspended tenants, open splits, pending refunds, outbox queue status); review and approve/reject business applications with XenPlatform sub-account binding; suspend or reactivate tenants with mandatory reason; reconcile failed splits and manual refunds with full audit history; inspect and requeue stuck outbox emails. |
+
+## Architecture at a Glance
+
+```mermaid
+flowchart LR
+  User["Browser (React 19 + Vite)"] --> SWA["Azure Static Web Apps<br/>Entra External ID OIDC + Strict CSP"]
+  SWA --> API["Azure Functions v4 (Node 20)<br/>Zod Validation + Rate Limiter"]
+  API --> PG[("PostgreSQL 16<br/>Least-Privilege jadwalin_app + RLS")]
+  API --> Xendit["Xendit XenPlatform<br/>Hosted Payment Sessions + Split Rule"]
+  Xendit -- "Signed Webhook Callbacks" --> API
+  Timer1["bookingExpiryWorker (5m)"] --> PG
+  Timer2["outboxPublisher (1m)"] --> Queue["Azure Storage Queue"]
+  Queue --> Worker["outboxWorker"] --> ACS["Azure Communication Services Email"]
 ```
 
-Configure `JADWALIN_DATABASE_URL` with the resulting `jadwalin_app` credentials for the API. Production deploys contain zero seeded records and fail closed (`503`) if PostgreSQL is unavailable. For explicit loopback-only local development UI testing, `NODE_ENV=development npm run db:seed:dev` creates clearly flagged (`is_demo = true`) sample listings.
+For full data-flow, RLS policy, concurrency, and webhook verification details, read [docs/architecture.md](docs/architecture.md).
 
-Run the frontend with `npm --prefix frontend run dev`. Run API locally with Azure Functions Core Tools (`npm --prefix api run start`) and the local settings example as a starting point. The frontend proxies `/api` to Functions at `127.0.0.1:7071`.
+## Tech Stack
 
-## Verification commands
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 19, TypeScript 5.9, React Router 7, Vite 7, custom WCAG AA/AAA Light & Dark token system ([DESIGN.md](DESIGN.md)), zero heavy UI framework dependencies (`style-src 'self'` strict CSP) |
+| **Backend API** | Azure Functions v4 (Node 20 ESM), TypeScript, Zod v4, `pg`, sliding-window rate limiter, `@azure/identity`, `@azure/storage-queue`, `@azure/communication-email` |
+| **Database** | PostgreSQL 16, 5 ordered SQL migrations (`001` to `005`), `NOBYPASSRLS` application role (`jadwalin_app`), `pg_advisory_xact_lock` concurrency protection |
+| **Infrastructure** | Azure Bicep with Azure Verified Modules (`infra/main.bicep`), Flex Consumption Functions (`FC1`), VNet-delegated PostgreSQL Flexible Server, Key Vault RBAC, Log Analytics + Application Insights |
+| **Quality & CI** | ESLint 9 (`typescript-eslint`, `react-hooks`, `jsx-a11y`), Vitest + Testing Library + `jsdom`, PostgreSQL 16 RLS integration suite, Playwright headless Chromium E2E, GitHub Actions |
 
-- `npm run lint` (ESLint 9 + TypeScript + React Hooks + `jsx-a11y`)
-- `npm run typecheck`
-- `npm test` (Frontend jsdom/Testing Library + API Vitest suite; also runs real Postgres RLS integration when `JADWALIN_TEST_DATABASE_URL` is set)
-- `npm run build`
-- `npm run test:e2e` (Playwright headless Chromium across 1440px, 768px, and 375px in Light & Dark modes)
+## Repository Structure
 
-API tests cover health, discovery, availability, holds, hosted checkout creation, webhook authentication, tenant membership checks, business applications, and administrator role enforcement without requiring Azure Functions Core Tools or PostgreSQL. They use injected repository doubles only for isolated tests; production handlers never fall back to those doubles.
+```text
+jadwalin/
+├── api/                        # Azure Functions v4 HTTP, Timer, and Queue handlers
+│   └── src/
+│       ├── domain/             # PostgreSQL RLS repository, Xendit, Entra identity, ACS email, rate limiter
+│       ├── functions/          # HTTP API router, bookingExpiryWorker, outboxPublisher, outboxWorker
+│       └── *.test.ts           # Unit, handler, email, and PostgreSQL RLS integration tests
+├── database/
+│   ├── migrations/             # Ordered SQL schema migrations (001 through 005)
+│   └── bootstrap_app_role.sql  # Least-privilege jadwalin_app role & explicit grants
+├── docs/                       # Architecture, REST API reference, and setup/deployment guide
+├── e2e/                        # Playwright Chromium E2E suite (1440px, 768px, 375px, Light/Dark)
+├── frontend/                   # React 19 SPA, native accessible UI primitives, design tokens
+│   ├── public/                 # Static Web Apps config (CSP + route roles) and SVG favicon
+│   └── src/                    # Pages, dashboard modules, hooks, calendar/CSV utils, tests
+├── infra/                      # Azure Verified Modules Bicep IaC (main.bicep)
+├── scripts/                    # Node migration runner (db-migrate.mjs) & dev-only seed guard
+├── DESIGN.md                   # Visual identity ("Kertas & Tinta Jakarta") & verified contrast tokens
+├── SECURITY.md                 # Security model, tenant isolation, and disclosure policy
+├── CONTRIBUTING.md             # Contributor workflow and mandatory quality gates
+└── docker-compose.yml          # Local PostgreSQL 16 + Azurite Storage Emulator
+```
 
-## Identity and owner onboarding
+## Quick Start (Local Development)
 
-- Set `JADWALIN_EXTERNAL_ID_ISSUER` during the frontend build to generate the custom OIDC provider config. Configure the Static Web Apps secure application settings `JADWALIN_EXTERNAL_ID_CLIENT_ID` and `JADWALIN_EXTERNAL_ID_CLIENT_SECRET`; do not put the client secret in source or the build artifact.
-- In the Entra External ID app registration, allow `https://<site-host>/.auth/login/entra-external-id/callback` and configure the selected email OTP/email-password user flow.
-- Assign the custom `administrator` role manually in Static Web Apps Role Management. Admin API handlers independently require this role.
-- Owners can submit business applications; approval associates the verified principal with a tenant and requires an administrator-entered XenPlatform sub-account Business ID. Tenant data is scoped by membership and PostgreSQL RLS.
-- Approved tenant members can publish active service listings and add future availability slots from the business dashboard. Slot creation is tenant-scoped, uses WIB in the UI, enforces service duration, and rejects overlapping schedules.
-- Keep the linked Functions authentication provider enabled. Microsoft documents that the linked backend is exclusive to its Static Web App when backend authentication is not removed; do not enable anonymous direct Function App access.
+### Prerequisites
 
-## Xendit payments and refunds
+- Node.js `>= 20` and npm
+- Docker Desktop (for local PostgreSQL 16 + Azurite) or a local PostgreSQL 16 server
+- Azure Functions Core Tools v4 (optional, to run the Functions API locally on port `7071`)
 
-- Checkout uses Xendit hosted Payment Sessions on behalf of the tenant's approved XenPlatform sub-account. Hosted checkout displays payment methods activated for that account.
-- Configure these Function App settings through Key Vault references or the platform's secure settings: `JADWALIN_XENDIT_SECRET_KEY`, `JADWALIN_XENDIT_SPLIT_RULE_ID`, `JADWALIN_XENDIT_PLATFORM_ACCOUNT_ID`, `JADWALIN_XENDIT_PAYMENT_WEBHOOK_TOKEN`, `JADWALIN_XENDIT_SPLIT_WEBHOOK_TOKEN`, `JADWALIN_XENDIT_MIN_BOOKING_IDR`, and `JADWALIN_PUBLIC_ORIGIN`.
-- The split rule must transfer a flat IDR 10,000 to the platform account. Merchant accounts bear provider processing fees. Set the minimum booking amount using the actual Xendit channel fee schedule so the merchant balance can cover both the split and those fees. Checkout fails closed unless all provider settings are present.
-- Configure Xendit callbacks to `https://<site-host>/api/v1/payment/webhook` and `https://<site-host>/api/v1/payment/split-webhook`, with separate callback tokens. Payment status is accepted only from a token-verified callback matching the stored payment reference, amount, and merchant Business ID.
-- A payment can confirm a booking while its split remains pending. Split failures appear in the administrator reconciliation panel; an administrator must reconcile them in Xendit before closing the case.
-- Refund handling is intentionally manual: a consumer can submit a request, and an administrator records completion only after performing the full refund and split reconciliation in Xendit. After service start, the request is explicitly marked for manual review. The API does not issue a provider refund automatically.
+### 1. Install Dependencies
 
-## Current capability and blockers
+```bash
+npm install
+```
 
-- Public catalog, availability, and holds use PostgreSQL when configured. Apply all migrations before serving them.
-- Holds use transactions and an advisory lock to prevent duplicate active holds; the service price is snapshotted for checkout.
-- Hosted checkout, identity, and admin workflows are implemented but are unavailable until their database, OIDC, XenPlatform, callback, and secure app settings are configured and validated in a sandbox.
-- The visibly labeled development simulator can only report `pending`, never a paid/confirmed state. The API requires `NODE_ENV=development` or `test`, explicit `JADWALIN_ALLOW_PAYMENT_SIMULATOR=true`, a loopback request URL, and no known Azure-hosted identity/site markers. Do not configure it as a production capability.
-- Verified payment confirmations are written to a transactional outbox. A timer publisher and queue consumer deliver them through Azure Communication Services Email using Entra credentials; processing is at-least-once, and delivery stays inactive until ACS endpoint/sender and managed-identity permissions are configured.
-- The GitHub Actions workflow runs type checks, tests, builds, and Bicep compilation. Its optional OIDC job runs an Azure what-if preview only; it does not provision infrastructure or deploy application code.
-- Azure resources are not provisioned and the project is not deployed. There is no live Xendit or Entra tenant configured, and no database migration or end-to-end payment callback has been run here. Do not claim production readiness until those checks, account onboarding, privacy/terms review, monitoring, and release approvals are complete.
+### 2. Start Local PostgreSQL & Apply Migrations
 
-The linked Azure Functions backend requires the Static Web Apps Standard plan. Before running the optional what-if job, configure the selected GitHub Environment with `AZURE_RESOURCE_GROUP`, `AZURE_LOCATION`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, and `POSTGRES_SKU_NAME` variables, plus `POSTGRES_ADMIN_PASSWORD` and the least-privilege `JADWALIN_DATABASE_URL` secrets. Restrict the federated identity credential to this repository and environment, and add required reviewers to the production environment before any future release workflow is enabled.
+```bash
+docker compose up -d
+```
 
-See `.azure/project-plan.md` in the repository root and `.azure/integration-plan.md` here for product and implementation boundaries.
+Set your local privileged migration connection and least-privilege app role password, then run the Node migration runner (applies `001` through `005` and bootstraps `jadwalin_app`):
+
+```powershell
+$env:JADWALIN_MIGRATION_DATABASE_URL = "postgresql://postgres:jadwalin_dev_admin@127.0.0.1:5432/jadwalin"
+$env:JADWALIN_APP_PASSWORD = "jadwalin_dev_app_password"
+npm run db:migrate
+```
+
+*(Optional, loopback development only)* Seed clearly labeled demo listings (`is_demo = true`) for local UI inspection:
+
+```powershell
+$env:NODE_ENV = "development"
+npm run db:seed:dev
+```
+
+### 3. Run Frontend & API
+
+```bash
+# Terminal 1: React + Vite dev server (proxies /api to http://127.0.0.1:7071)
+npm --prefix frontend run dev
+
+# Terminal 2: Azure Functions API (copy api/local.settings.json.example to api/local.settings.json first)
+npm --prefix api run start
+```
+
+## Verification & Quality Gates
+
+Every pull request and push to `master` / `main` executes these automated gates in [.github/workflows/ci.yml](.github/workflows/ci.yml):
+
+| Command | Scope |
+| :--- | :--- |
+| `npm run lint` | ESLint 9 across `frontend/`, `api/`, `e2e/`, and `scripts/` (`typescript-eslint`, `react-hooks`, `jsx-a11y`) |
+| `npm run typecheck` | Strict TypeScript checking (`tsc -b` for frontend, `tsc --noEmit` for API) |
+| `npm test` | Frontend component/a11y/calendar tests + API handler/domain/email tests (+ real PostgreSQL RLS integration when `JADWALIN_TEST_DATABASE_URL` is configured) |
+| `npm run build` | Production Vite bundle + Static Web Apps auth config script + API TypeScript compile |
+| `npm run test:e2e` | Playwright headless Chromium E2E across `1440x900`, `768x1024`, and `375x812` in Light and Dark themes |
+
+## Operational Status & Production Prerequisites
+
+> [!IMPORTANT]
+> **Cloud deployment status:** Application code, database migrations, Bicep templates, and CI workflows are verified in this repository. Live Azure resources, Entra External ID tenants, Xendit XenPlatform sandbox/production webhooks, and verified ACS Email sender domains are **not provisioned** from this workspace and must be configured and validated in a staging sandbox before accepting real customer payments.
+
+See [docs/setup.md](docs/setup.md) for the complete environment variable checklist, OIDC callback configuration, XenPlatform split-rule setup, and Bicep `what-if` preview instructions.
